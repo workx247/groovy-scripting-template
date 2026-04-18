@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0
+             https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.example</groupId>
+    <artifactId>groovy-uberjar</artifactId>
+    <version>1.0-SNAPSHOT</version>
+    <packaging>jar</packaging>
+
+    <properties>
+
+        <!--
+          Old school way for transitioning projects
+          dangerous, because using the JDK 21 API is possible that way
+        -->
+        <!--maven.compiler.source>21</maven.compiler.source>
+        <maven.compiler.target>21</maven.compiler.target-->
+
+        <!-- more correct style - this project should work for 21 and 11, though -->
+        <maven.compiler.release>21</maven.compiler.release>
+
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <groovy.version>4.0.31</groovy.version> <!-- not moving to 5 because of codenarc support -->
+        <main.class>com.example.script.Ls</main.class>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.apache.groovy</groupId>
+                <artifactId>groovy</artifactId>
+                <version>${groovy.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.apache.groovy</groupId>
+            <artifactId>groovy</artifactId>
+            <version>${groovy.version}</version>
+        </dependency>
+        <!-- Source: https://mvnrepository.com/artifact/info.picocli/picocli -->
+        <dependency>
+            <groupId>info.picocli</groupId>
+            <artifactId>picocli</artifactId>
+            <version>4.7.6</version>
+            <scope>compile</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.ivy</groupId>
+            <artifactId>ivy</artifactId>
+            <version>2.5.3</version>
+            <scope>compile</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+
+            <!-- 1. Compile Groovy sources + run CodeNarc via gmavenplus -->
+            <plugin>
+                <groupId>org.codehaus.gmavenplus</groupId>
+                <artifactId>gmavenplus-plugin</artifactId>
+                <version>3.0.2</version>
+
+                <dependencies>
+                    <!-- Required for @Grab / Grape support at compile time -->
+                    <dependency>
+                        <groupId>org.apache.ivy</groupId>
+                        <artifactId>ivy</artifactId>
+                        <version>2.5.3</version>
+                    </dependency>
+                    <!-- CodeNarc must be on the plugin classpath for the execute goal -->
+                    <dependency>
+                        <groupId>org.codenarc</groupId>
+                        <artifactId>CodeNarc</artifactId>
+                        <version>3.6.0-groovy-4.0</version>
+                    </dependency>
+                </dependencies>
+
+                <executions>
+
+                    <!-- Compile all Groovy sources -->
+                    <execution>
+                        <id>compile</id>
+                        <goals>
+                            <goal>addSources</goal>
+                            <goal>compile</goal>
+                        </goals>
+                    </execution>
+
+                    <!-- CodeNarc linting — runs during verify -->
+                    <execution>
+                        <id>codenarc</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>execute</goal>
+                        </goals>
+                        <configuration>
+                            <scripts>
+                                <script>
+                                    import org.codenarc.CodeNarcRunner
+                                    import org.codenarc.analyzer.FilesystemSourceAnalyzer
+                                    import org.codenarc.results.Results
+
+                                    def srcDir = new File("${project.basedir}/src/main/groovy")
+                                    if (!srcDir.exists()) {
+                                        println "CodeNarc: no sources at ${srcDir} — skipping."
+                                        return
+                                    }
+
+                                    def analyzer = new FilesystemSourceAnalyzer()
+                                    analyzer.baseDirectory = "${project.basedir}/src/main/groovy"
+                                    analyzer.includes = '**/*.groovy'
+
+                                    def runner = new CodeNarcRunner()
+                                    runner.ruleSetFiles = "file:${project.basedir}/rulesets/codenarc-script-rules.groovy"
+                                    runner.sourceAnalyzer = analyzer
+
+                                    Results results = runner.execute()
+
+                                    def printViolations
+                                    printViolations = { node ->
+                                        if (node.isFile()) {
+                                            node.violations.each { v ->
+                                                println "[P${v.rule.priority}] ${node.path} " +
+                                                    "line ${v.lineNumber}: ${v.rule.name}"
+                                                if (v.sourceLine)
+                                                    println "       ${v.sourceLine.trim()}"
+                                                if (v.message)
+                                                    println "       => ${v.message}"
+                                            }
+                                        }
+                                        node.children?.each { child -> printViolations(child) }
+                                    }
+                                    printViolations(results)
+
+                                    def p1 = results.getNumberOfViolationsWithPriority(1, true)
+                                    def p2 = results.getNumberOfViolationsWithPriority(2, true)
+                                    def p3 = results.getNumberOfViolationsWithPriority(3, true)
+
+                                    println "CodeNarc results: priority1=${p1}, priority2=${p2}, priority3=${p3}"
+
+                                    if (p1 > 0 || p2 > 0 || p3 > 0) {
+                                        throw new RuntimeException(
+                                            "CodeNarc found violations — see output above.")
+                                    }
+                                </script>
+                            </scripts>
+                        </configuration>
+                    </execution>
+
+                </executions>
+            </plugin>
+
+            <!-- 2. Assemble the uberjar -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-shade-plugin</artifactId>
+                <version>3.5.3</version>
+                <executions>
+                    <execution>
+                        <phase>package</phase>
+                        <goals><goal>shade</goal></goals>
+                        <configuration>
+                            <finalName>${project.artifactId}-${project.version}-all</finalName>
+                            <transformers>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                    <mainClass>${main.class}</mainClass>
+                                </transformer>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.AppendingTransformer">
+                                    <resource>META-INF/groovy/org.codehaus.groovy.runtime.ExtensionModule</resource>
+                                </transformer>
+                                <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+                            </transformers>
+                            <filters>
+                                <filter>
+                                    <artifact>*:*</artifact>
+                                    <excludes>
+                                        <exclude>META-INF/*.SF</exclude>
+                                        <exclude>META-INF/*.DSA</exclude>
+                                        <exclude>META-INF/*.RSA</exclude>
+                                    </excludes>
+                                </filter>
+                            </filters>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+        </plugins>
+    </build>
+
+</project>
