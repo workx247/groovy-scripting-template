@@ -107,7 +107,21 @@ ruleset {
 
     }
 
-    ruleset('rulesets/design.xml')
+    ruleset('rulesets/design.xml') {
+
+        BuilderMethodWithSideEffects {
+            // this is good for architecturally clean code,
+            // not necessary for scripts:
+            enabled = false
+        }
+        Instanceof {
+            // Type guards on JSON-parsed content (ADF nodes) are legitimate:
+            // node.content can be a List or absent, and duck typing would
+            // silently iterate the characters of a String if the shape changed.
+            enabled = false
+        }
+
+    }
 
     ruleset('rulesets/dry.xml') {
 
@@ -140,11 +154,21 @@ ruleset {
             // message to stderr instead of dumping a raw stack trace.
             enabled = false
         }
+        ThrowRuntimeException {
+            // ok for scripts
+            enabled = false
+        }
 
     }
 
     ruleset('rulesets/formatting.xml') {
 
+        SpaceAroundMapEntryColon {
+            // Default insists on tight `key:value`. We prefer the idiomatic
+            // Groovy `key: value` style: no space before the colon, one space
+            // after. Relax the after-colon regex to allow whitespace.
+            characterAfterColonRegex = /\s/
+        }
         LineLength {
             // picocli annotations, format strings, and error messages make
             // 80-char lines impractical in CLI script code. Disabled entirely
@@ -209,10 +233,20 @@ ruleset {
 
     }
 
-    ruleset('rulesets/naming.xml')
+    ruleset('rulesets/naming.xml') {
+        FactoryMethodName {
+            // another architectural thing that makes
+            // sense in libs, not in scripts:
+            enabled = false
+        }
+    }
 
     ruleset('rulesets/security.xml') {
 
+        JavaIoPackageAccess {
+            // not relevant in dirty scripts
+            enabled = false
+        }
         SystemExit {
             // Scripts are entry points; System.exit() is the correct mechanism
             // for propagating an exit code to the calling shell.
