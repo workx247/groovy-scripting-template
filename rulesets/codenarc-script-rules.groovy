@@ -1,22 +1,16 @@
 /*
  * codenarc-script-rules.groovy
  *
- * CodeNarc ruleset for the `scripts` module.
  * Extends the shared rules with relaxations that are appropriate for
  * standalone CLI scripts but would be too permissive for library code:
  *
- *   - ClassJavadoc      : scripts are self-contained; a Javadoc header adds
- *                         no value when the class IS the script.
  *   - LineLength        : picocli annotations and long format strings make
  *                         80-char lines impractical in CLI code.
  *   - SystemErrPrint    : scripts write diagnostics to stderr by design.
  *   - CatchException    : scripts often need a top-level catch-all to print a
  *                         friendly error instead of a stack trace.
- *   - IfStatementBraces : single-expression guard returns (e.g. early return
- *                         from a short helper) are idiomatic and readable
- *                         without braces in script code.
  *   - IfStatementCouldBeTernary : multi-branch early-return chains (like a
- *                         fileTypeChar dispatcher) are clearer as if/return
+ *                         fileTypeChar dispatcher) are sometimes clearer as if/return
  *                         than as a nested ternary.
  *   - SystemExit        : scripts are entry points; calling System.exit() is
  *                         the correct way to propagate an exit code to the shell.
@@ -42,26 +36,9 @@ ruleset {
 
     ruleset('rulesets/basic.xml')
 
-    ruleset('rulesets/braces.xml') {
+    ruleset('rulesets/braces.xml') {}
 
-        IfStatementBraces {
-            // Single-expression guard returns are idiomatic and readable in
-            // script helpers without braces; enforcing them adds visual noise.
-            enabled = false
-        }
-
-    }
-
-    ruleset('rulesets/comments.xml') {
-
-        ClassJavadoc {
-            // We usually use picocli's @Command annotation to provide a
-            // description of the script's purpose and usage,
-            // which serves the same function as a Javadoc header for a library class.
-            enabled = false
-        }
-
-    }
+    ruleset('rulesets/comments.xml') {}
 
     ruleset('rulesets/concurrency.xml')
 
@@ -77,22 +54,6 @@ ruleset {
             // `def x = 42` is idiomatic Groovy; explicit types are optional.
             enabled = false
         }
-        FieldTypeRequired {
-            // Same reasoning as VariableTypeRequired.
-            enabled = false
-        }
-        MethodReturnTypeRequired {
-            // Groovy infers return types; requiring them adds noise for learners.
-            enabled = false
-        }
-        PublicMethodsBeforeNonPublicMethods {
-            // Method ordering is a style preference, not a correctness issue.
-            enabled = false
-        }
-        StaticMethodsBeforeInstanceMethods {
-            // Same reasoning as PublicMethodsBeforeNonPublicMethods.
-            enabled = false
-        }
         IfStatementCouldBeTernary {
             // Multi-branch early-return chains (e.g. a type-char dispatcher)
             // are clearer as sequential if/return than as nested ternaries.
@@ -104,6 +65,13 @@ ruleset {
             // improving readability.
             enabled = false
         }
+        StaticMethodsBeforeInstanceMethods {
+            // CLI entry points (picocli Callable) read best with the entry
+            // points up top -- `call()` then `main()` -- and the static library
+            // helpers below. That deliberate layout interleaves static and
+            // instance methods; enforcing static-first would hurt readability.
+            enabled = false
+        }
 
     }
 
@@ -111,13 +79,11 @@ ruleset {
 
         BuilderMethodWithSideEffects {
             // this is good for architecturally clean code,
-            // not necessary for scripts:
+            // not necessary for smaller projects:
             enabled = false
         }
         Instanceof {
-            // Type guards on JSON-parsed content (ADF nodes) are legitimate:
-            // node.content can be a List or absent, and duck typing would
-            // silently iterate the characters of a String if the shape changed.
+            // OK for smaller projects and scripts.
             enabled = false
         }
 
@@ -127,18 +93,23 @@ ruleset {
 
         DuplicateNumberLiteral {
             // Flags using `0` twice, `1` twice, etc. The signal-to-noise ratio
-            // is very low — common literals appear everywhere for unrelated reasons.
+            // is very low — common literals appear everywhere for unrelated reasons,
+            // e.g. 'return 0' for unix returns.
             enabled = false
         }
         DuplicateStringLiteral {
             // Flags the same string value appearing more than once.
-            enabled = false
+            ignoreStrings = '''UTF-8,utf-8,utf8,UTF8,latin1,iso-8859-1,ISO8859_1,ascii,US-ASCII,cp1252,windows-1252,---,---\n,--- , ---'''
+            duplicateStringMinimumLength = 4
+            enabled = true
         }
         DuplicateListLiteral {
+            // Painful in scripts, e.g. non-null initialization of a list...
             // Flags `[]` or `[1, 2]` used in two places.
             enabled = false
         }
         DuplicateMapLiteral {
+            // same reasoning as for DuplicateListLiteral
             // Flags `[:]` or `[a: 1]` used in two places.
             enabled = false
         }
@@ -178,11 +149,11 @@ ruleset {
         }
         ClassStartsWithBlankLine {
             // Subjective style preference; conflicts with many formatter defaults.
-            enabled = false
+            enabled = true
         }
         ClassEndsWithBlankLine {
-            // Same reasoning as ClassStartsWithBlankLine.
-            enabled = false
+            // daa does not like this
+            blankLineRequired = false
         }
         BlockStartsWithBlankLine {
             // Same reasoning as ClassStartsWithBlankLine.
